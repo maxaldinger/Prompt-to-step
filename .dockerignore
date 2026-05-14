@@ -1,0 +1,11 @@
+.git
+.gitignore
+__pycache__
+*.pyc
+output/
+setup.bat
+deploy.bat
+README.md
+fly.toml
+.dockerignore
+Dockerfile

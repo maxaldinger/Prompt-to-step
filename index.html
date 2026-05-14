@@ -1,0 +1,806 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Prompt to STEP</title>
+<style>
+  :root {
+    --bg: #0a0a0a;
+    --surface: #141414;
+    --surface-2: #1c1c1c;
+    --border: rgba(255, 255, 255, 0.08);
+    --border-strong: rgba(255, 255, 255, 0.18);
+    --text: #fafafa;
+    --text-secondary: #a3a3a3;
+    --text-dim: #525252;
+    --accent: #ff9500;
+    --accent-fade: rgba(255, 149, 0, 0.18);
+    --error: #ef4444;
+    --error-fade: rgba(239, 68, 68, 0.12);
+    --font-sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", system-ui, sans-serif;
+    --font-mono: "JetBrains Mono", "SF Mono", Monaco, Consolas, "Courier New", monospace;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+  }
+
+  body { display: flex; flex-direction: column; }
+
+  .header {
+    flex: 0 0 auto;
+    padding: 24px 32px 20px;
+    border-bottom: 1px solid var(--border);
+    transition: padding 0.3s ease;
+  }
+  .header.compact { padding: 10px 32px; }
+
+  .title-row {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    margin-bottom: 16px;
+    transition: margin-bottom 0.3s ease;
+  }
+  .header.compact .title-row { margin-bottom: 8px; }
+
+  .title { font-size: 20px; font-weight: 600; letter-spacing: -0.01em; }
+  .title-accent { color: var(--accent); }
+
+  .subtitle {
+    font-size: 12px;
+    color: var(--text-dim);
+    font-family: var(--font-mono);
+    letter-spacing: 0.02em;
+  }
+  .header.compact .subtitle { display: none; }
+
+  .input-row { display: flex; gap: 10px; align-items: stretch; }
+
+  textarea#prompt {
+    flex: 1;
+    min-height: 56px;
+    max-height: 200px;
+    padding: 14px 16px;
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.5;
+    resize: none;
+    transition: border-color 0.15s, background 0.15s;
+  }
+  textarea#prompt:focus {
+    outline: none;
+    border-color: var(--accent);
+    background: var(--surface-2);
+  }
+  textarea#prompt::placeholder { color: var(--text-dim); }
+  textarea#prompt:disabled { opacity: 0.5; cursor: not-allowed; }
+  .header.compact textarea#prompt { min-height: 38px; padding: 8px 12px; font-size: 13px; }
+
+  button.primary {
+    padding: 0 24px;
+    background: var(--accent);
+    color: #000;
+    font-family: var(--font-sans);
+    font-size: 14px;
+    font-weight: 600;
+    border: none;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: filter 0.15s, opacity 0.15s;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+  }
+  button.primary:hover:not(:disabled) { filter: brightness(1.1); }
+  button.primary:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  .main {
+    flex: 1 1 auto;
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .reasoning-wrap {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    padding: 20px 32px;
+    overflow: hidden;
+    min-height: 0;
+    transition: flex-basis 0.4s ease, padding 0.3s ease;
+  }
+  .reasoning-wrap.hidden { display: none; }
+  /* After generation completes: reasoning shrinks to the top third, viewer fills the rest. */
+  .reasoning-wrap.split {
+    flex: 0 0 33%;
+    padding: 14px 32px 18px;
+    border-bottom: 1px solid var(--border);
+  }
+  .reasoning-wrap.split .reasoning {
+    padding: 16px 22px;
+  }
+
+  .status-bar {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-bottom: 16px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--text-secondary);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  .status-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 0 var(--accent-fade);
+    animation: pulse 1.6s ease-out infinite;
+  }
+  .status-dot.done {
+    background: #4ade80;
+    box-shadow: 0 0 8px rgba(74, 222, 128, 0.5);
+    animation: none;
+  }
+  .status-dot.error {
+    background: var(--error);
+    box-shadow: 0 0 8px rgba(239, 68, 68, 0.5);
+    animation: none;
+  }
+  @keyframes pulse {
+    0%   { box-shadow: 0 0 0 0 var(--accent-fade); }
+    70%  { box-shadow: 0 0 0 12px transparent; }
+    100% { box-shadow: 0 0 0 0 transparent; }
+  }
+
+  .status-label { color: var(--text); }
+  .elapsed { margin-left: auto; color: var(--text-dim); }
+
+  .reasoning {
+    flex: 1;
+    overflow-y: auto;
+    padding: 24px 28px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    font-family: var(--font-sans);
+    font-size: 13.5px;
+    line-height: 1.65;
+    color: var(--text-secondary);
+    scroll-behavior: smooth;
+  }
+
+  .reasoning h1, .reasoning h2, .reasoning h3 {
+    color: var(--text);
+    font-weight: 600;
+    line-height: 1.3;
+    margin: 1.5em 0 0.6em;
+  }
+  .reasoning h1:first-child, .reasoning h2:first-child { margin-top: 0; }
+  .reasoning h1 { font-size: 18px; }
+  .reasoning h2 { font-size: 16px; }
+  .reasoning h3 { font-size: 14px; color: var(--accent); }
+  .reasoning strong { color: var(--text); font-weight: 600; }
+  .reasoning code {
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    padding: 1px 6px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    color: var(--accent);
+  }
+  .reasoning pre {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px 16px;
+    overflow-x: auto;
+    font-size: 12.5px;
+  }
+  .reasoning pre code { background: transparent; border: none; padding: 0; color: var(--text); }
+  .reasoning table { border-collapse: collapse; margin: 1em 0; font-size: 13px; }
+  .reasoning th, .reasoning td { border: 1px solid var(--border); padding: 6px 12px; text-align: left; }
+  .reasoning th { color: var(--text); background: var(--surface-2); }
+  .reasoning ul, .reasoning ol { padding-left: 22px; }
+  .reasoning blockquote {
+    border-left: 2px solid var(--accent);
+    padding-left: 14px;
+    margin-left: 0;
+    color: var(--text-dim);
+  }
+
+  .cursor {
+    display: inline-block;
+    width: 8px;
+    height: 1em;
+    background: var(--accent);
+    vertical-align: text-bottom;
+    margin-left: 2px;
+    animation: blink 1s steps(1) infinite;
+  }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  #viewer {
+    flex: 1 1 auto;
+    position: relative;
+    background: #050505;
+    display: none;
+    min-height: 0;
+  }
+  #viewer.visible { display: block; }
+  #viewer canvas { display: block; width: 100% !important; height: 100% !important; }
+
+  .viewer-overlay {
+    position: absolute;
+    top: 20px;
+    right: 20px;
+    display: flex;
+    gap: 10px;
+    z-index: 10;
+  }
+
+  .overlay-button {
+    padding: 10px 16px;
+    background: rgba(20, 20, 20, 0.85);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    font-weight: 500;
+    text-decoration: none;
+    cursor: pointer;
+    transition: all 0.15s;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .overlay-button:hover {
+    background: rgba(40, 40, 40, 0.9);
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .overlay-button.primary {
+    background: var(--accent);
+    color: #000;
+    border-color: var(--accent);
+  }
+  .overlay-button.primary:hover { filter: brightness(1.1); color: #000; }
+
+  .viewer-hint {
+    position: absolute;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text-dim);
+    letter-spacing: 0.05em;
+    pointer-events: none;
+    text-transform: uppercase;
+    z-index: 5;
+  }
+
+  .error-box {
+    margin-top: 16px;
+    padding: 16px 20px;
+    background: var(--error-fade);
+    border: 1px solid var(--error);
+    border-radius: 8px;
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    color: var(--error);
+    white-space: pre-wrap;
+    word-break: break-word;
+    max-height: 240px;
+    overflow-y: auto;
+  }
+
+  .empty-state {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 40px;
+    color: var(--text-dim);
+  }
+  .empty-state .icon { font-size: 60px; line-height: 1; margin-bottom: 16px; opacity: 0.4; }
+  .empty-state .hint { font-size: 13px; text-align: center; max-width: 480px; line-height: 1.6; }
+
+  .empty-state .examples {
+    margin-top: 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 100%;
+    max-width: 560px;
+  }
+  .example-pill {
+    padding: 10px 16px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--text-secondary);
+    font-size: 13px;
+    text-align: left;
+    cursor: pointer;
+    transition: all 0.15s;
+    font-family: inherit;
+    line-height: 1.45;
+  }
+  .example-pill:hover {
+    border-color: var(--accent);
+    color: var(--text);
+    background: var(--surface-2);
+  }
+
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 4px; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--text-dim); }
+</style>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+<script src="https://cdn.jsdelivr.net/npm/occt-import-js@0.0.23/dist/occt-import-js.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/marked@12.0.0/marked.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/dompurify@3.0.9/dist/purify.min.js"></script>
+</head>
+<body>
+
+<header class="header" id="header">
+  <div class="title-row">
+    <div class="title">Prompt to <span class="title-accent">STEP</span></div>
+    <div class="subtitle">natural language &rarr; mechanical CAD</div>
+  </div>
+  <div class="input-row">
+    <textarea id="prompt"
+      placeholder="Describe a mechanical part. e.g. an espresso portafilter basket that steps down from 58mm to 42mm with a hex hole pattern on the bottom"
+      rows="1"></textarea>
+    <button id="generate" class="primary">Generate</button>
+  </div>
+</header>
+
+<main class="main">
+  <div class="empty-state" id="empty">
+    <div class="icon">⌬</div>
+    <div class="hint">Type a description above. Claude reasons about the geometry, writes pythonOCC code, and the server compiles a STEP file you can rotate, inspect, and download.</div>
+    <div class="examples" id="examples">
+      <button class="example-pill" data-prompt="Design an espresso portafilter basket. 58mm outer, steps down to 42mm inner. Standard double basket height. Include a representative hole pattern on the bottom.">Espresso portafilter basket (58mm → 42mm step-down)</button>
+      <button class="example-pill" data-prompt="A simple stainless steel flange with bolt holes — 4 inch nominal pipe, 150# class, 8 bolt holes at 0.75 inch diameter on a 7.5 inch bolt circle.">ANSI 4&quot; 150# flange with 8 bolt holes</button>
+      <button class="example-pill" data-prompt="A simple spur gear with 20 teeth, module 2mm, 10mm face width, and a central bore. Standard involute tooth profile.">Spur gear, 20T module 2</button>
+    </div>
+  </div>
+
+  <section class="reasoning-wrap hidden" id="reasoning-wrap">
+    <div class="status-bar">
+      <div class="status-dot" id="status-dot"></div>
+      <div class="status-label" id="status-label">starting…</div>
+      <div class="elapsed" id="elapsed">0s</div>
+    </div>
+    <div class="reasoning" id="reasoning"></div>
+    <div class="error-box" id="error-box" style="display: none;"></div>
+  </section>
+
+  <div id="viewer">
+    <div class="viewer-overlay">
+      <a id="download-btn" class="overlay-button primary" download="part.step">↓ Download STEP</a>
+      <button id="new-job-btn" class="overlay-button">New part</button>
+    </div>
+    <div class="viewer-hint">drag to rotate · scroll to zoom · right-drag to pan</div>
+  </div>
+</main>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const $ = (id) => document.getElementById(id);
+
+const STATUS_LABELS = {
+  pending:    'queued',
+  reasoning:  'reasoning about the geometry',
+  generating: 'generating pythonOCC code',
+  executing:  'compiling geometry',
+  done:       'complete',
+  error:      'error',
+};
+
+let currentJob = null;
+let pollTimer = null;
+let elapsedTimer = null;
+let startTs = 0;
+
+function setStatus(status, isError = false) {
+  $('status-label').textContent = STATUS_LABELS[status] || status;
+  const dot = $('status-dot');
+  dot.classList.remove('done', 'error');
+  if (status === 'done') dot.classList.add('done');
+  if (status === 'error' || isError) dot.classList.add('error');
+}
+
+function showReasoning() {
+  // Working state: reasoning panel fills the main area, viewer hidden.
+  $('empty').style.display = 'none';
+  $('viewer').classList.remove('visible');
+  $('reasoning-wrap').classList.remove('hidden', 'split');
+  $('error-box').style.display = 'none';
+}
+
+function showViewer() {
+  // Done state: reasoning shrinks to top 1/3 (`.split`), viewer takes the rest.
+  $('reasoning-wrap').classList.remove('hidden');
+  $('reasoning-wrap').classList.add('split');
+  $('empty').style.display = 'none';
+  $('viewer').classList.add('visible');
+}
+
+function resetUI() {
+  $('reasoning-wrap').classList.remove('split');
+  $('reasoning-wrap').classList.add('hidden');
+  $('viewer').classList.remove('visible');
+  $('empty').style.display = 'flex';
+  $('reasoning').replaceChildren();
+  $('error-box').style.display = 'none';
+  $('header').classList.remove('compact');
+  $('generate').disabled = false;
+  $('prompt').disabled = false;
+}
+
+// Render Claude's markdown reasoning safely:
+//   1. marked.parse → HTML
+//   2. DOMPurify.sanitize → strips any <script>, inline handlers, javascript: URLs
+//   3. insertAdjacentHTML on a freshly cleared node
+function renderReasoning(text, isLive) {
+  const raw = marked.parse(text || '');
+  const safe = DOMPurify.sanitize(raw, { USE_PROFILES: { html: true } });
+  const live = isLive ? '<span class="cursor"></span>' : '';
+  const el = $('reasoning');
+  const wasAtBottom =
+    el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+  el.replaceChildren();
+  el.insertAdjacentHTML('beforeend', safe + live);
+  if (wasAtBottom) el.scrollTop = el.scrollHeight;
+}
+
+async function startJob(prompt) {
+  currentJob = null;
+  $('header').classList.add('compact');
+  $('generate').disabled = true;
+  $('prompt').disabled = true;
+
+  showReasoning();
+  setStatus('pending');
+  renderReasoning('', true);
+  startTs = Date.now();
+  elapsedTimer = setInterval(() => {
+    const s = Math.floor((Date.now() - startTs) / 1000);
+    $('elapsed').textContent = `${s}s`;
+  }, 250);
+
+  try {
+    const res = await fetch('/generate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt }),
+    });
+    if (!res.ok) throw new Error(`server returned ${res.status}: ${await res.text()}`);
+    const { job_id } = await res.json();
+    currentJob = job_id;
+    pollStatus();
+  } catch (err) {
+    setStatus('error', true);
+    showError(`Failed to start job: ${err.message}`);
+    stopTimers();
+    $('generate').disabled = false;
+    $('prompt').disabled = false;
+  }
+}
+
+function showError(text) {
+  const box = $('error-box');
+  box.textContent = text;
+  box.style.display = 'block';
+}
+
+function stopTimers() {
+  if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
+  if (elapsedTimer) { clearInterval(elapsedTimer); elapsedTimer = null; }
+}
+
+async function pollStatus() {
+  if (!currentJob) return;
+  try {
+    const res = await fetch(`/status/${currentJob}`);
+    if (!res.ok) throw new Error(`status ${res.status}`);
+    const job = await res.json();
+    setStatus(job.status);
+    renderReasoning(job.reasoning, job.status === 'reasoning' || job.status === 'pending');
+
+    if (job.status === 'done') {
+      stopTimers();
+      await loadViewer(currentJob);
+      $('generate').disabled = false;
+      $('prompt').disabled = false;
+      return;
+    }
+    if (job.status === 'error') {
+      stopTimers();
+      showError(job.error || 'unknown error');
+      $('generate').disabled = false;
+      $('prompt').disabled = false;
+      return;
+    }
+    pollTimer = setTimeout(pollStatus, 2000);
+  } catch (err) {
+    setStatus('error', true);
+    showError(`Polling failed: ${err.message}`);
+    stopTimers();
+    $('generate').disabled = false;
+    $('prompt').disabled = false;
+  }
+}
+
+// ---------- 3D viewer (Three.js + occt-import-js) ----------
+let scene, camera, renderer, controls, currentObject;
+
+function initThree() {
+  const container = $('viewer');
+  if (renderer) {
+    // Already initialised on a previous generation — re-sync to the current size.
+    onResize();
+    return;
+  }
+
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x050505);
+
+  camera = new THREE.PerspectiveCamera(
+    45, container.clientWidth / container.clientHeight, 0.1, 10000
+  );
+  camera.position.set(150, 120, 150);
+
+  renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(window.devicePixelRatio);
+  renderer.setSize(container.clientWidth, container.clientHeight);
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  container.appendChild(renderer.domElement);
+
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x222233, 0.6));
+
+  const key = new THREE.DirectionalLight(0xffffff, 1.1);
+  key.position.set(150, 200, 150);
+  scene.add(key);
+
+  const fill = new THREE.DirectionalLight(0xffaa55, 0.4);
+  fill.position.set(-150, 80, -50);
+  scene.add(fill);
+
+  const rim = new THREE.DirectionalLight(0xaaccff, 0.3);
+  rim.position.set(0, -100, -150);
+  scene.add(rim);
+
+  controls = new OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.08;
+  controls.rotateSpeed = 0.8;
+
+  // Catch layout changes that don't fire a window resize event — e.g. the
+  // .split class shrinking the reasoning panel, or the viewer being unhidden.
+  new ResizeObserver(() => onResize()).observe(container);
+  window.addEventListener('resize', onResize);
+  animate();
+}
+
+function onResize() {
+  const container = $('viewer');
+  if (!renderer) return;
+  camera.aspect = container.clientWidth / container.clientHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(container.clientWidth, container.clientHeight);
+}
+
+function animate() {
+  requestAnimationFrame(animate);
+  if (controls) controls.update();
+  if (renderer && scene && camera) renderer.render(scene, camera);
+}
+
+function clearScene() {
+  if (currentObject) {
+    scene.remove(currentObject);
+    currentObject.traverse((c) => {
+      if (c.geometry) c.geometry.dispose();
+      if (c.material) {
+        if (Array.isArray(c.material)) c.material.forEach((m) => m.dispose());
+        else c.material.dispose();
+      }
+    });
+    currentObject = null;
+  }
+}
+
+function fitCameraToObject(object) {
+  const box = new THREE.Box3().setFromObject(object);
+  const size = box.getSize(new THREE.Vector3());
+  const center = box.getCenter(new THREE.Vector3());
+  const maxDim = Math.max(size.x, size.y, size.z);
+  const fov = camera.fov * (Math.PI / 180);
+  const dist = (maxDim / (2 * Math.tan(fov / 2))) * 1.9;
+
+  const dir = new THREE.Vector3(1, 0.75, 1).normalize();
+  camera.position.copy(center).add(dir.multiplyScalar(dist));
+  camera.near = Math.max(0.1, dist / 100);
+  camera.far = dist * 100;
+  camera.updateProjectionMatrix();
+  camera.lookAt(center);
+  controls.target.copy(center);
+  controls.update();
+}
+
+async function loadViewer(jobId) {
+  // Switch into split layout BEFORE initialising Three.js, then wait one frame
+  // so the browser actually computes the new container size. Otherwise the
+  // first setSize/aspect call happens against a hidden 0x0 div and the model
+  // renders into a stale viewport in the corner.
+  showViewer();
+  $('download-btn').href = `/download/${jobId}/part.step`;
+  await new Promise((r) => requestAnimationFrame(r));
+
+  initThree();
+  clearScene();
+
+  let occt;
+  try {
+    occt = await window.occtimportjs();
+  } catch (err) {
+    showViewerError(`Failed to initialise occt-import-js: ${err.message}`);
+    return;
+  }
+
+  let buffer;
+  try {
+    const res = await fetch(`/download/${jobId}/part.step/raw`);
+    if (!res.ok) throw new Error(`STEP fetch ${res.status}`);
+    buffer = new Uint8Array(await res.arrayBuffer());
+  } catch (err) {
+    showViewerError(`Could not fetch STEP: ${err.message}`);
+    return;
+  }
+
+  let result;
+  try {
+    result = occt.ReadStepFile(buffer, null);
+  } catch (err) {
+    showViewerError(`occt-import-js threw: ${err.message}`);
+    return;
+  }
+  if (!result || !result.success) {
+    showViewerError('occt-import-js failed to parse the STEP file.');
+    return;
+  }
+
+  const group = new THREE.Group();
+  const partMaterial = new THREE.MeshStandardMaterial({
+    color: 0xbcbec4,
+    metalness: 0.55,
+    roughness: 0.42,
+    side: THREE.DoubleSide,
+  });
+  const edgeMaterial = new THREE.LineBasicMaterial({
+    color: 0x111111,
+    transparent: true,
+    opacity: 0.85,
+  });
+
+  for (const mesh of result.meshes) {
+    const geom = new THREE.BufferGeometry();
+    geom.setAttribute(
+      'position',
+      new THREE.BufferAttribute(new Float32Array(mesh.attributes.position.array), 3)
+    );
+    if (mesh.attributes.normal) {
+      geom.setAttribute(
+        'normal',
+        new THREE.BufferAttribute(new Float32Array(mesh.attributes.normal.array), 3)
+      );
+    } else {
+      geom.computeVertexNormals();
+    }
+    if (mesh.index) {
+      geom.setIndex(
+        new THREE.BufferAttribute(new Uint32Array(mesh.index.array), 1)
+      );
+    }
+    geom.computeBoundingBox();
+    geom.computeBoundingSphere();
+
+    const m = new THREE.Mesh(geom, partMaterial);
+    group.add(m);
+
+    // 25° crease threshold picks up engineering features without spamming cylinder triangulation.
+    const edges = new THREE.EdgesGeometry(geom, 25);
+    group.add(new THREE.LineSegments(edges, edgeMaterial));
+  }
+
+  scene.add(group);
+  currentObject = group;
+  fitCameraToObject(group);
+}
+
+function showViewerError(msg) {
+  showReasoning();
+  setStatus('error', true);
+  showError(msg);
+}
+
+function autosize() {
+  const t = $('prompt');
+  t.style.height = 'auto';
+  t.style.height = Math.min(t.scrollHeight, 200) + 'px';
+}
+
+$('prompt').addEventListener('input', autosize);
+$('prompt').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+    e.preventDefault();
+    triggerGenerate();
+  }
+});
+
+document.querySelectorAll('.example-pill').forEach((el) => {
+  el.addEventListener('click', () => {
+    $('prompt').value = el.dataset.prompt;
+    autosize();
+    $('prompt').focus();
+  });
+});
+
+$('generate').addEventListener('click', triggerGenerate);
+
+function triggerGenerate() {
+  const prompt = $('prompt').value.trim();
+  if (!prompt) return;
+  startJob(prompt);
+}
+
+$('new-job-btn').addEventListener('click', () => {
+  resetUI();
+  $('prompt').value = '';
+  $('prompt').focus();
+});
+</script>
+</body>
+</html>
